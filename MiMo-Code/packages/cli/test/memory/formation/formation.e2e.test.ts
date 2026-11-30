@@ -568,5 +568,7 @@ describe("Memory Formation Phase 1: real manual /dream end-to-end", () => {
       expect(on).toEqual(off)
       expect(on.calls).toBe(1)
     }),
+    // Two cold provideTmpdirServer + runDream flows in one case: bun's default 5s is not enough in isolation.
+    40_000,
   )
 })
