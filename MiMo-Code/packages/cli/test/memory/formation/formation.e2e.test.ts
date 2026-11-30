@@ -304,6 +304,15 @@ function providerCfg(url: string) {
 const it = testEffect(Layer.provideMerge(makeHttp(), EffectLogger.layer))
 
 const FLAG = "MIMOCODE_EXPERIMENTAL_MEMORY_FORMATION"
+const rmFormation = Effect.promise(async () => {
+  const { rmSync } = await import("node:fs")
+  rmSync(path.join(Global.Path.data, "formation"), { recursive: true, force: true })
+})
+/**
+ * Isolation invariant (GPT audit of a4c9e33): Global.Path.data is ONE sandbox per test PROCESS (test/preload.ts), so every
+ * test in this file shares `<data>/formation`. Each test therefore (1) starts with `<data>/formation` removed, and
+ * (2) removes it again on exit even when it fails (acquireUseRelease). Flag env is restored the same way.
+ */
 const withFlag = <A, E, R>(value: string | undefined, fx: () => Effect.Effect<A, E, R>) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
@@ -312,7 +321,7 @@ const withFlag = <A, E, R>(value: string | undefined, fx: () => Effect.Effect<A,
       else process.env[FLAG] = value
       return prev
     }),
-    () => fx(),
+    () => Effect.acquireUseRelease(rmFormation, () => fx(), () => rmFormation),
     (prev) =>
       Effect.sync(() => {
         if (prev === undefined) delete process.env[FLAG]
@@ -389,6 +398,7 @@ describe("Memory Formation Phase 1: real manual /dream end-to-end", () => {
           yield* seedMemory(file, MEMORY_V1)
           yield* llm.tool("write", { file_path: file, content: MEMORY_V2 })
           yield* llm.text("consolidated")
+          expect(yield* exists(formationRoot())).toBe(false) // precondition: no leakage from earlier tests
           expect(Flag.MIMOCODE_EXPERIMENTAL_MEMORY_FORMATION).toBe(true)
           const memoryDirBefore = path.dirname(file)
           const cap = capture()
@@ -437,6 +447,7 @@ describe("Memory Formation Phase 1: real manual /dream end-to-end", () => {
           yield* llm.tool("write", { file_path: file, content: MEMORY_V2 })
           yield* llm.text("consolidated")
           expect(Flag.MIMOCODE_EXPERIMENTAL_MEMORY_FORMATION).toBe(false)
+          expect(yield* exists(formationRoot())).toBe(false) // precondition: no leakage from earlier tests
           const cap = capture()
           try {
             yield* runDream(chat.id)
@@ -463,6 +474,7 @@ describe("Memory Formation Phase 1: real manual /dream end-to-end", () => {
           yield* seedMemory(file, MEMORY_V1)
           yield* llm.tool("write", { file_path: file, content: MEMORY_SECRET })
           yield* llm.text("consolidated")
+          expect(yield* exists(formationRoot())).toBe(false) // precondition: no leakage from earlier tests
           const cap = capture()
           try {
             yield* runDream(chat.id)
@@ -490,6 +502,7 @@ describe("Memory Formation Phase 1: real manual /dream end-to-end", () => {
           const chat = yield* sessions.create({ title: "formation-failure" })
           yield* seedMemory(memoryPath(chat.projectID), MEMORY_V1)
           yield* llm.error(400, { error: { message: "upstream exploded" } })
+          expect(yield* exists(formationRoot())).toBe(false) // precondition: no leakage from earlier tests
           const cap = capture()
           try {
             const result = yield* runDream(chat.id)
