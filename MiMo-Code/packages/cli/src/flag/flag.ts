@@ -153,6 +153,11 @@ export const Flag = {
   get MIMOCODE_EXPERIMENTAL_MEMORY_FORMATION() {
     return truthy("MIMOCODE_EXPERIMENTAL_MEMORY_FORMATION")
   },
+  // Memory Intelligence Phase 2 (commit primitive). Default OFF. Only a library primitive reads the equivalent value, passed in by
+  // its caller; there is no production call site, CLI command or model-facing tool. Requires the formation flag as well.
+  get MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT() {
+    return truthy("MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT")
+  },
   // Defaults to protection on. Opt out to continue a batch after tool failure.
   get MIMOCODE_DISABLE_FAIL_CASCADE() {
     return truthy("MIMOCODE_DISABLE_FAIL_CASCADE")
