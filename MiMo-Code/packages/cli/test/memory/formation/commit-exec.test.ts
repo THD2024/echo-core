@@ -400,7 +400,7 @@ describe("boundary: no production path to commit", () => {
     expect(/from\s+["']node:fs/.test(io)).toBe(false)
   })
   test("the commit flag is read only in flag.ts (default off, outside the experimental umbrella)", () => {
-    const readers = files.filter((f) => code(f).includes("MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT")).map((f) => path.relative(root, f))
+    const readers = files.filter((f) => code(f).includes("MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT")).map((f) => path.relative(root, f).split(path.sep).join("/"))
     expect(readers).toEqual(["flag/flag.ts"])
     const flagSrc = fs.readFileSync(path.join(root, "flag/flag.ts"), "utf8")
     expect(/get MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT\(\) \{\s*return truthy\("MIMOCODE_EXPERIMENTAL_MEMORY_COMMIT"\)/.test(flagSrc)).toBe(true)
