@@ -1,8 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index dca128d..a334cd0 100644
+index dca128d..3d4043e 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -114,9 +114,20 @@ function getAudioFormat(mediaType) {
+@@ -114,9 +114,20 @@
    switch (mediaType) {
      case "audio/wav":
        return "wav";
@@ -23,7 +23,7 @@ index dca128d..a334cd0 100644
      default:
        return null;
    }
-@@ -196,6 +207,20 @@ function convertToOpenAICompatibleChatMessages(prompt) {
+@@ -196,6 +207,20 @@
                      ...partMetadata
                    };
                  }
@@ -44,7 +44,7 @@ index dca128d..a334cd0 100644
                  if (part.mediaType.startsWith("text/")) {
                    const textContent = part.data instanceof URL ? part.data.toString() : typeof part.data === "string" ? new TextDecoder().decode(
                      (0, import_provider_utils.convertBase64ToUint8Array)(part.data)
-@@ -765,98 +790,45 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -765,98 +790,45 @@
                }
                for (const toolCallDelta of delta.tool_calls) {
                  const index = (_c = toolCallDelta.index) != null ? _c : toolCalls.length;
@@ -53,14 +53,6 @@ index dca128d..a334cd0 100644
 -                    throw new import_provider3.InvalidResponseDataError({
 -                      data: toolCallDelta,
 -                      message: `Expected 'id' to be a string.`
--                    });
--                  }
--                  if (((_d = toolCallDelta.function) == null ? void 0 : _d.name) == null) {
--                    throw new import_provider3.InvalidResponseDataError({
--                      data: toolCallDelta,
--                      message: `Expected 'function.name' to be a string.`
--                    });
--                  }
 +                const toolCall = toolCalls[index] ??= {
 +                  id: undefined,
 +                  type: "function",
@@ -80,13 +72,30 @@ index dca128d..a334cd0 100644
 +                // Buffer incomplete headers so a later upstream ID remains authoritative.
 +                if (!toolCall.hasStarted) {
 +                  if (!toolCall.id || !toolCall.function.name) continue;
-                   controller.enqueue({
-                     type: "tool-input-start",
--                    id: toolCallDelta.id,
--                    toolName: toolCallDelta.function.name
++                  controller.enqueue({
++                    type: "tool-input-start",
 +                    id: toolCall.id,
 +                    toolName: toolCall.function.name
-                   });
++                  });
++                  toolCall.hasStarted = true;
++                  if (toolCall.function.arguments.length > 0) {
++                    controller.enqueue({
++                      type: "tool-input-delta",
++                      id: toolCall.id,
++                      delta: toolCall.function.arguments
+                     });
+                   }
+-                  if (((_d = toolCallDelta.function) == null ? void 0 : _d.name) == null) {
+-                    throw new import_provider3.InvalidResponseDataError({
+-                      data: toolCallDelta,
+-                      message: `Expected 'function.name' to be a string.`
+-                    });
+-                  }
+-                  controller.enqueue({
+-                    type: "tool-input-start",
+-                    id: toolCallDelta.id,
+-                    toolName: toolCallDelta.function.name
+-                  });
 -                  toolCalls[index] = {
 -                    id: toolCallDelta.id,
 -                    type: "function",
@@ -126,23 +135,16 @@ index dca128d..a334cd0 100644
 -                      });
 -                      toolCall2.hasFinished = true;
 -                    }
-+                  toolCall.hasStarted = true;
-+                  if (toolCall.function.arguments.length > 0) {
-+                    controller.enqueue({
-+                      type: "tool-input-delta",
-+                      id: toolCall.id,
-+                      delta: toolCall.function.arguments
-+                    });
-                   }
+-                  }
                    continue;
-                 }
+-                }
 -                const toolCall = toolCalls[index];
 -                if (toolCall.hasFinished) {
 -                  continue;
 -                }
 -                if (((_l = toolCallDelta.function) == null ? void 0 : _l.arguments) != null) {
 -                  toolCall.function.arguments += (_n = (_m = toolCallDelta.function) == null ? void 0 : _m.arguments) != null ? _n : "";
--                }
+                 }
                  controller.enqueue({
                    type: "tool-input-delta",
                    id: toolCall.id,
@@ -172,7 +174,7 @@ index dca128d..a334cd0 100644
                }
              }
            },
-@@ -871,6 +843,28 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -871,6 +843,28 @@
              for (const toolCall of toolCalls.filter(
                (toolCall2) => !toolCall2.hasFinished
              )) {
@@ -201,20 +203,12 @@ index dca128d..a334cd0 100644
                controller.enqueue({
                  type: "tool-input-end",
                  id: toolCall.id
-@@ -879,7 +873,7 @@ var OpenAICompatibleChatLanguageModel = class {
-                 type: "tool-call",
-                 toolCallId: (_a2 = toolCall.id) != null ? _a2 : (0, import_provider_utils2.generateId)(),
-                 toolName: toolCall.function.name,
--                input: toolCall.function.arguments,
-+                input: (0, import_provider_utils2.isParsableJson)(toolCall.function.arguments) ? toolCall.function.arguments : (toolCall.lastValidDelta != null ? toolCall.lastValidDelta : toolCall.function.arguments),
-                 ...toolCall.thoughtSignature ? {
-                   providerMetadata: {
-                     [providerOptionsName]: {
+
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 3b1e1b6..39eb18c 100644
+index 3b1e1b6..6db4dd6 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -99,9 +99,20 @@ function getAudioFormat(mediaType) {
+@@ -99,9 +99,20 @@
    switch (mediaType) {
      case "audio/wav":
        return "wav";
@@ -235,7 +229,7 @@ index 3b1e1b6..39eb18c 100644
      default:
        return null;
    }
-@@ -181,6 +192,20 @@ function convertToOpenAICompatibleChatMessages(prompt) {
+@@ -181,6 +192,20 @@
                      ...partMetadata
                    };
                  }
@@ -256,7 +250,7 @@ index 3b1e1b6..39eb18c 100644
                  if (part.mediaType.startsWith("text/")) {
                    const textContent = part.data instanceof URL ? part.data.toString() : typeof part.data === "string" ? new TextDecoder().decode(
                      convertBase64ToUint8Array(part.data)
-@@ -752,98 +777,45 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -752,98 +777,45 @@
                }
                for (const toolCallDelta of delta.tool_calls) {
                  const index = (_c = toolCallDelta.index) != null ? _c : toolCalls.length;
@@ -265,14 +259,6 @@ index 3b1e1b6..39eb18c 100644
 -                    throw new InvalidResponseDataError({
 -                      data: toolCallDelta,
 -                      message: `Expected 'id' to be a string.`
--                    });
--                  }
--                  if (((_d = toolCallDelta.function) == null ? void 0 : _d.name) == null) {
--                    throw new InvalidResponseDataError({
--                      data: toolCallDelta,
--                      message: `Expected 'function.name' to be a string.`
--                    });
--                  }
 +                const toolCall = toolCalls[index] ??= {
 +                  id: undefined,
 +                  type: "function",
@@ -292,13 +278,30 @@ index 3b1e1b6..39eb18c 100644
 +                // Buffer incomplete headers so a later upstream ID remains authoritative.
 +                if (!toolCall.hasStarted) {
 +                  if (!toolCall.id || !toolCall.function.name) continue;
-                   controller.enqueue({
-                     type: "tool-input-start",
--                    id: toolCallDelta.id,
--                    toolName: toolCallDelta.function.name
++                  controller.enqueue({
++                    type: "tool-input-start",
 +                    id: toolCall.id,
 +                    toolName: toolCall.function.name
-                   });
++                  });
++                  toolCall.hasStarted = true;
++                  if (toolCall.function.arguments.length > 0) {
++                    controller.enqueue({
++                      type: "tool-input-delta",
++                      id: toolCall.id,
++                      delta: toolCall.function.arguments
+                     });
+                   }
+-                  if (((_d = toolCallDelta.function) == null ? void 0 : _d.name) == null) {
+-                    throw new InvalidResponseDataError({
+-                      data: toolCallDelta,
+-                      message: `Expected 'function.name' to be a string.`
+-                    });
+-                  }
+-                  controller.enqueue({
+-                    type: "tool-input-start",
+-                    id: toolCallDelta.id,
+-                    toolName: toolCallDelta.function.name
+-                  });
 -                  toolCalls[index] = {
 -                    id: toolCallDelta.id,
 -                    type: "function",
@@ -338,23 +341,16 @@ index 3b1e1b6..39eb18c 100644
 -                      });
 -                      toolCall2.hasFinished = true;
 -                    }
-+                  toolCall.hasStarted = true;
-+                  if (toolCall.function.arguments.length > 0) {
-+                    controller.enqueue({
-+                      type: "tool-input-delta",
-+                      id: toolCall.id,
-+                      delta: toolCall.function.arguments
-+                    });
-                   }
+-                  }
                    continue;
-                 }
+-                }
 -                const toolCall = toolCalls[index];
 -                if (toolCall.hasFinished) {
 -                  continue;
 -                }
 -                if (((_l = toolCallDelta.function) == null ? void 0 : _l.arguments) != null) {
 -                  toolCall.function.arguments += (_n = (_m = toolCallDelta.function) == null ? void 0 : _m.arguments) != null ? _n : "";
--                }
+                 }
                  controller.enqueue({
                    type: "tool-input-delta",
                    id: toolCall.id,
@@ -384,7 +380,7 @@ index 3b1e1b6..39eb18c 100644
                }
              }
            },
-@@ -858,6 +830,28 @@ var OpenAICompatibleChatLanguageModel = class {
+@@ -858,6 +830,28 @@
              for (const toolCall of toolCalls.filter(
                (toolCall2) => !toolCall2.hasFinished
              )) {
@@ -413,12 +409,3 @@ index 3b1e1b6..39eb18c 100644
                controller.enqueue({
                  type: "tool-input-end",
                  id: toolCall.id
-@@ -866,7 +860,7 @@ var OpenAICompatibleChatLanguageModel = class {
-                 type: "tool-call",
-                 toolCallId: (_a2 = toolCall.id) != null ? _a2 : generateId(),
-                 toolName: toolCall.function.name,
--                input: toolCall.function.arguments,
-+                input: isParsableJson(toolCall.function.arguments) ? toolCall.function.arguments : (toolCall.lastValidDelta != null ? toolCall.lastValidDelta : toolCall.function.arguments),
-                 ...toolCall.thoughtSignature ? {
-                   providerMetadata: {
-                     [providerOptionsName]: {

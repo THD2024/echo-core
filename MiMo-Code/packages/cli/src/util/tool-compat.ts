@@ -185,24 +185,12 @@ export type RepairedToolCall = {
   input: string
 }
 
-/** Repair argument keys (and the exec raw-source wrap) so AI SDK validation can succeed. */
+/** Repair argument keys so AI SDK validation can succeed. Non-JSON (raw-source) inputs are left untouched so validation rejects them (zero execution). */
 export async function repairToolCall(input: RepairToolCallInput): Promise<RepairedToolCall | undefined> {
   if (!input.toolNames.includes(input.toolName)) return undefined
 
   const schema = await Promise.resolve(input.getSchema(input.toolName))
   const parsed = parseToolInput(input.input)
-  const codeSchema = isRecord(schema.properties) ? schema.properties.code : undefined
-  if (
-    input.toolName === "exec" &&
-    typeof parsed === "string" &&
-    isRecord(codeSchema) &&
-    codeSchema.type === "string"
-  ) {
-    return {
-      toolName: input.toolName,
-      input: JSON.stringify({ code: parsed }),
-    }
-  }
   const normalized = normalizeInput(parsed, schema)
   const repairedInput = stringifyToolInput(normalized)
 

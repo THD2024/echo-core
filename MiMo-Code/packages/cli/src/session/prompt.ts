@@ -255,6 +255,15 @@ const MAX_GOAL_REACT = 12
 const REPEATED_STEP_THRESHOLD = 3
 
 /**
+ * Default agentic-iteration cap applied when an agent config declares no
+ * `steps`. Replaces the previous `agent.steps ?? Infinity`: an unbounded cap
+ * lets a model that keeps *varying* its tool arguments (thereby evading the
+ * repeated-step detector, which needs three identical calls) spin without
+ * limit. Long-running agents opt into a larger explicit `steps`.
+ */
+const DEFAULT_AGENT_MAX_STEPS = 20
+
+/**
  * Deterministic JSON serialization with sorted object keys, so that two
  * semantically-identical tool inputs produce the same string regardless of the
  * order the model happened to emit the keys in. `JSON.stringify` preserves
@@ -4912,7 +4921,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
             yield* bus.publish(Session.Event.Error, { sessionID, error: error.toObject() })
             throw error
           }
-          const maxSteps = agent.steps ?? Infinity
+          const maxSteps = agent.steps ?? DEFAULT_AGENT_MAX_STEPS
           const isLastStep = step >= maxSteps
 
           // Request-layer loop-streak crop, aligned with turn recovery

@@ -187,7 +187,11 @@ describe("util.tool-compat", () => {
       expect(repaired).toBeUndefined()
     })
 
-    test("wraps raw exec source in the code argument object", async () => {
+    // Intentional behavior change (整改1): the legacy auto-wrap of raw non-JSON
+    // exec source is removed. A raw source string no longer gets promoted to
+    // `{code: source}` — repairToolCall must return undefined so SDK validation
+    // rejects it (zero execution), instead of executing polluted bad args.
+    test("rejects raw non-JSON exec source (zero execution)", async () => {
       const execSchema = {
         type: "object",
         properties: {
@@ -205,10 +209,29 @@ describe("util.tool-compat", () => {
         getSchema: () => execSchema,
       })
 
-      expect(repaired).toEqual({
+      expect(repaired).toBeUndefined()
+    })
+
+    test("exec accepts a well-formed { code: ... } object", async () => {
+      const execSchema = {
+        type: "object",
+        properties: {
+          code: { type: "string" },
+          max_tool_calls: { type: "number" },
+        },
+        required: ["code"],
+      } satisfies JSONSchema7
+      const input = JSON.stringify({ code: 'console.log("ok")', max_tool_calls: 5 })
+
+      const repaired = await repairToolCall({
         toolName: "exec",
-        input: JSON.stringify({ code: source }),
+        input,
+        toolNames: ["exec"],
+        getSchema: () => execSchema,
       })
+
+      // Already canonical — nothing to repair, so undefined (SDK accepts as-is).
+      expect(repaired).toBeUndefined()
     })
 
     test("does not wrap raw input for other object tools", async () => {
