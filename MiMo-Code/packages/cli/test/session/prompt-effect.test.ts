@@ -788,6 +788,51 @@ it.live("[R3-B1] hard termination: model returning tool calls cannot exceed maxS
   ),
 )
 
+// [R3-B2] A LEGAL final-step tool call is also refused (zero execution) — the
+// hard cap is not an "invalid-args only" guard. The isolated-args read has a
+// valid schema, so repair/compat never fires, yet the final step still must not
+// run it; the tool is recorded then refused, and the loop stops at maxSteps.
+it.live("[R3-B2] hard termination: a LEGAL final-step tool call is refused, not executed", () =>
+  provideTmpdirServer(
+    Effect.fnUntraced(function* ({ llm }) {
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const chat = yield* sessions.create({
+        title: "Pinned",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      yield* prompt.prompt({
+        sessionID: chat.id,
+        agent: "build",
+        model: ref,
+        noReply: true,
+        parts: [{ type: "text", text: "please run the task" }],
+      })
+      // Valid-schema tool call each turn (arg `file_path` is the read tool's real
+      // field), far more than the steps=3 cap.
+      for (let i = 0; i < 10; i++) yield* llm.tool("read", { file_path: `x${i}` })
+
+      const result = yield* prompt.loop({ sessionID: chat.id })
+
+      expect(yield* llm.calls).toBe(3)
+
+      const lastRequest = (yield* llm.inputs).at(-1)!
+      expect(lastRequest.tool_choice).toBe("none")
+      expect(JSON.stringify(lastRequest.messages)).toContain("MAXIMUM STEPS REACHED")
+
+      // The legal final-step call was refused (zero execution), not run.
+      expect(
+        result.parts
+          .filter((p) => p.type === "tool")
+          .some(
+            (p) => p.state?.status === "error" && String(p.state.error ?? "").includes("Tool call refused"),
+          ),
+      ).toBe(true)
+    }),
+    { git: true, config: (url) => boundedStepsCfg(url, 3) },
+  ),
+)
+
 // [TP-R1-01][TP-R4-01][TP-R4-02][TP-R3-01][TP-R7-01] uncommitted-hint integration.
 it.live("[TP-R1-01][TP-R4-02][TP-R7-01] uncommitted-hint dirty USER turn produces a synthetic hint", () =>
   provideTmpdirServer(
