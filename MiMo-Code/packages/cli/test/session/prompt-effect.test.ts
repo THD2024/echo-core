@@ -833,6 +833,92 @@ it.live("[R3-B2] hard termination: a LEGAL final-step tool call is refused, not 
   ),
 )
 
+// [R3-B3] A LARGER finite budget is also honored and still terminates: with
+// steps=5 the loop is allowed to issue more requests than the steps=3 case, but
+// must stop exactly at the cap (not run unbounded), proving the cap is
+// finite-and-dynamic, not hard-wired to 3 and not an accidental per-test value.
+it.live("[R3-B3] hard termination: a larger finite budget (steps=5) is honored and still bounded", () =>
+  provideTmpdirServer(
+    Effect.fnUntraced(function* ({ llm }) {
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const chat = yield* sessions.create({
+        title: "Pinned",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      yield* prompt.prompt({
+        sessionID: chat.id,
+        agent: "build",
+        model: ref,
+        noReply: true,
+        parts: [{ type: "text", text: "please run the task" }],
+      })
+      // Model insists on a tool call every turn, far beyond the steps=5 cap.
+      for (let i = 0; i < 12; i++) yield* llm.tool("read", { file_path: `x${i}` })
+
+      const result = yield* prompt.loop({ sessionID: chat.id })
+
+      // stays at the larger finite cap, never runs unbounded.
+      expect(yield* llm.calls).toBe(5)
+
+      const lastRequest = (yield* llm.inputs).at(-1)!
+      expect(lastRequest.tool_choice).toBe("none")
+      expect(JSON.stringify(lastRequest.messages)).toContain("MAXIMUM STEPS REACHED")
+      expect(
+        result.parts
+          .filter((p) => p.type === "tool")
+          .some(
+            (p) => p.state?.status === "error" && String(p.state.error ?? "").includes("Tool call refused"),
+          ),
+      ).toBe(true)
+    }),
+    { git: true, config: (url) => boundedStepsCfg(url, 5) },
+  ),
+)
+
+// [R3-B4] NORMAL recovery is preserved: when the task completes within the
+// budget, the bound must NOT fire. The model does one tool call then a finished
+// text answer; the loop must exit normally with fewer than maxSteps requests,
+// and no "Tool call refused" tool-error may appear. This pins the guard as a
+// safety cap (only reachable when a task would otherwise bleed past the budget),
+// not an eager early-stop that breaks a healthy task.
+it.live("[R3-B4] normal recovery: a task finishing inside budget is not cut by the step bound", () =>
+  provideTmpdirServer(
+    Effect.fnUntraced(function* ({ llm }) {
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const chat = yield* sessions.create({
+        title: "Pinned",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      yield* prompt.prompt({
+        sessionID: chat.id,
+        agent: "build",
+        model: ref,
+        noReply: true,
+        parts: [{ type: "text", text: "please run the task" }],
+      })
+      // A single tool call, then a finished text answer. Far below steps=5.
+      yield* llm.tool("read", { file_path: "ok" })
+      yield* llm.text("done")
+
+      const result = yield* prompt.loop({ sessionID: chat.id })
+
+      const calls = yield* llm.calls
+      // Completes normally well before the cap (usually 2: seed + answer).
+      expect(calls).toBeLessThanOrEqual(5)
+      expect(result.parts.some((p) => p.type === "text" && p.text === "done")).toBe(true)
+      // The guard never fired — no refused tool part at the boundary.
+      expect(
+        result.parts
+          .filter((p) => p.type === "tool")
+          .some((p) => p.state?.status === "error" && String(p.state.error ?? "").includes("Tool call refused")),
+      ).toBe(false)
+    }),
+    { git: true, config: (url) => boundedStepsCfg(url, 5) },
+  ),
+)
+
 // [TP-R1-01][TP-R4-01][TP-R4-02][TP-R3-01][TP-R7-01] uncommitted-hint integration.
 it.live("[TP-R1-01][TP-R4-02][TP-R7-01] uncommitted-hint dirty USER turn produces a synthetic hint", () =>
   provideTmpdirServer(
