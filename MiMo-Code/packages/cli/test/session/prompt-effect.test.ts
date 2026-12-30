@@ -547,6 +547,18 @@ function restrictedAgentProviderCfg(url: string) {
   }
 }
 
+// Shrink the build agent's step budget so the boundary (step >= maxSteps) is
+// reached in a single iteration; lets tests assert the request count stays at
+// maxSteps when the model returns a tool call on the final step.
+function boundedStepsCfg(url: string, steps: number) {
+  return {
+    ...providerCfg(url),
+    agent: {
+      build: { steps },
+    },
+  }
+}
+
 function mediaProviderCfg(url: string) {
   const config = providerCfg(url)
   return {
@@ -723,6 +735,56 @@ it.live("loop calls LLM and returns assistant message", () =>
       expect(yield* llm.hits).toHaveLength(1)
     }),
     { git: true, config: providerCfg },
+  ),
+)
+
+// [R3-B1] Issue #6 R3: bounded termination is a HARD cap, not a suggestion. The
+// model keeps emitting a tool call on every turn; the loop must stop at exactly
+// maxSteps requests and refuse (zero-execute) the final step's tool call instead
+// of running it and re-requesting. Regression for Claude's 61-request finding.
+it.live("[R3-B1] hard termination: model returning tool calls cannot exceed maxSteps", () =>
+  provideTmpdirServer(
+    Effect.fnUntraced(function* ({ llm }) {
+      const prompt = yield* SessionPrompt.Service
+      const sessions = yield* Session.Service
+      const chat = yield* sessions.create({
+        title: "Pinned",
+        permission: [{ permission: "*", pattern: "*", action: "allow" }],
+      })
+      // Seed a user turn so the loop enters the model. Build agent is capped at
+      // steps=3 (see boundedStepsCfg below).
+      yield* prompt.prompt({
+        sessionID: chat.id,
+        agent: "build",
+        model: ref,
+        noReply: true,
+        parts: [{ type: "text", text: "please run the task" }],
+      })
+      // The model insists on calling a tool on EVERY turn (10 requests > cap).
+      for (let i = 0; i < 10; i++) yield* llm.tool("read", { path: `f${i}` })
+
+      const result = yield* prompt.loop({ sessionID: chat.id })
+
+      // Hard boundary: at most maxSteps (3) model requests occurred, and the
+      // loop broke instead of re-requesting at step 4+.
+      expect(yield* llm.calls).toBe(3)
+
+      // Final step forced toolChoice:"none" and injected the MAX_STEPS user cue.
+      const lastRequest = (yield* llm.inputs).at(-1)!
+      expect(lastRequest.tool_choice).toBe("none")
+      expect(JSON.stringify(lastRequest.messages)).toContain("MAXIMUM STEPS REACHED")
+
+      // The final step's tool call was REFUSED (recorded as a tool error carrying
+      // the refusal message), not executed — zero execution at the boundary.
+      expect(
+        result.parts
+          .filter((p) => p.type === "tool")
+          .some(
+            (p) => p.state?.status === "error" && String(p.state.error ?? "").includes("Tool call refused"),
+          ),
+      ).toBe(true)
+    }),
+    { git: true, config: (url) => boundedStepsCfg(url, 3) },
   ),
 )
 

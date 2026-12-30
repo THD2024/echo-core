@@ -4480,6 +4480,48 @@ NOTE: At any point in time through this workflow you should feel free to ask the
           })
         })
 
+        // Bounded termination for the FINAL step (step >= maxSteps). The model is
+        // told via toolChoice:"none" + MAX_STEPS to stop, but may still emit a
+        // tool call. process() receives the tools with `execute` stripped, so the
+        // AI SDK records the call WITHOUT running it (zero execution); this helper
+        // finalizes each leftover part as a tool-error keyed by its original call
+        // ID, and reports whether a call was requested so the loop can force break.
+        // Without it the SDK executes the call and the loop re-requests at step
+        // maxSteps+1, so the request count exceeds the cap. Returns true => break.
+        const refuseLastStepToolCalls = Effect.fn("SessionPrompt.refuseLastStepToolCalls")(function* (
+          assistant: MessageV2.Assistant,
+        ) {
+          const parts = MessageV2.parts(assistant.id)
+          const clientCalls = parts.filter(
+            (part): part is MessageV2.ToolPart =>
+              part.type === "tool" && !part.metadata?.providerExecuted,
+          )
+          if (clientCalls.length === 0 && assistant.finish !== "tool-calls") return false
+          for (const part of clientCalls) {
+            if (part.state.status === "completed") continue
+            yield* sessions.mutateToolPart(
+              { sessionID: part.sessionID, messageID: part.messageID, partID: part.id },
+              (current) => {
+                if (!current || current.state.status === "completed") return current
+                const end = Date.now()
+                const start = "time" in current.state ? current.state.time.start : end
+                return {
+                  ...current,
+                  state: {
+                    status: "error",
+                    input: current.state.input,
+                    inputComplete: true,
+                    error:
+                      "Tool call refused: the final step (max steps) was reached, so the tool was not executed.",
+                    time: { start, end },
+                  },
+                }
+              },
+            )
+          }
+          return true
+        })
+
         while (true) {
           // Per-iteration: a streak crop on this turn must suppress a duplicate
           // text-loop recovery user, but must not block a later re-crop if the
@@ -5222,7 +5264,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                       prebuiltSystem,
                       messages: [...modelMsgs, ...(isLastStep ? [{ role: "user" as const, content: MAX_STEPS }] : [])],
                       mergeTurnContextIntoLastUser: true,
-                      tools,
+                      tools: isLastStep ? stripExecutableTools(tools) : tools,
                       activeTools,
                       model,
                       toolChoice: isLastStep ? "none" : format.type === "json_schema" ? "required" : undefined,
@@ -5253,6 +5295,14 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                           .pipe(Effect.ignore),
                       ),
                     )
+
+                  if (isLastStep && (yield* refuseLastStepToolCalls(handle.message))) {
+                    yield* slog.info("bounded termination: refused fork last-step tool call", {
+                      step,
+                      maxSteps,
+                    })
+                    return "break" as const
+                  }
 
                   if (
                     result === "continue" &&
@@ -5448,7 +5498,7 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                   prebuiltSystem,
                   messages: [...modelMsgs, ...(isLastStep ? [{ role: "user" as const, content: MAX_STEPS }] : [])],
                   mergeTurnContextIntoLastUser: true,
-                  tools,
+                  tools: isLastStep ? stripExecutableTools(tools) : tools,
                   activeTools,
                   model,
                   toolChoice: isLastStep ? ("none" as const) : format.type === "json_schema" ? ("required" as const) : undefined,
@@ -5557,6 +5607,14 @@ NOTE: At any point in time through this workflow you should feel free to ask the
                     revision: resolvedPrefix.snapshot.revision,
                     watermarkMessageID: handle.message.id,
                   })
+                }
+
+                if (isLastStep && (yield* refuseLastStepToolCalls(handle.message))) {
+                  yield* slog.info("bounded termination: refused last-step tool call", {
+                    step,
+                    maxSteps,
+                  })
+                  return "break" as const
                 }
 
                 if (
@@ -7186,6 +7244,21 @@ export const CommandInput = z.object({
     .optional(),
 })
 export type CommandInput = z.infer<typeof CommandInput>
+
+/**
+ * On the final step the AI SDK would run any tool call the model emits, even
+ * when toolChoice:"none" is disobeyed. Copy the tools with `execute` removed so
+ * the SDK records the call without executing it — leaving the loop to refuse it.
+ */
+function stripExecutableTools(tools: Record<string, AITool>): Record<string, AITool> {
+  const stripped: Record<string, AITool> = {}
+  for (const [name, tool] of Object.entries(tools)) {
+    const { execute: _execute, ...rest } = tool
+    void _execute
+    stripped[name] = rest as AITool
+  }
+  return stripped
+}
 
 /** @internal Exported for testing */
 export function createStructuredOutputTool(input: {
